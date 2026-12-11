@@ -1,3 +1,26 @@
+# PayKey v1.0 Demo Release
+
+Live demo: https://thienducst97.github.io/PayKey/#dashboard
+
+## Presentation (3 minutes)
+1. Open Dashboard; explain the distinction between simulated CKB and Fiber Testnet.
+2. Select a sample product and open Live Testnet checkout.
+3. Prepare both nodes. Existing funded channels are reused. If necessary, fund the displayed Testnet addresses and open channels explicitly.
+4. Create an encrypted offer, verify the displayed amount (1 Testnet CKB, maximum fee 1 Testnet CKB), and confirm payment.
+5. Wait for verified settlement, download the decrypted file and export receipt metadata.
+6. Open Transactions or reload checkout to recover the purchase without sending payment again.
+
+## Release verification (2026-12-11)
+- 10 automated tests passed.
+- Published v0.8 browser checkout successfully settled 1 Testnet CKB for AI Automation Kit, fee 100000 shannons (0.001 CKB).
+- Payment hash: 2d0a40e9077e38178df436d03bcb6ab547162aafeaf41052167a7557d8c79381.
+- Authenticated decryption and post-reload recovery observed; dashboard and history recorded verified settlement.
+- Download and receipt export controls exercised; downloaded content was not independently inspected.
+
+## Limitations
+This is a proof of concept, not a secure production marketplace. Buyer and seller run in the same browser; sample plaintext and seller keys are accessible locally. Testnet keys and receipts are browser-local. Do not clear site data while channels are funded. Never use Mainnet or confidential files. Uploaded products are local to one browser, with a 1 MiB live checkout limit and fixed Testnet price. Receipt metadata is not independent on-chain proof; Fiber payments are off-chain. Public peer and faucet availability can vary.
+
+## Earlier milestones
 # PayKey Demo
 
 Dependency-free static proof of concept. Node 22+ for tests and local server.
