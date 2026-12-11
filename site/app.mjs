@@ -1,4 +1,4 @@
-import {renderFiber} from './fiber.mjs';
+import {renderFiber} from './fiber.mjs?v=04';
 import {renderTestnet} from './lab.mjs';
 import {seal,unlock,MockPayment} from './core.mjs';
 const $=id=>document.getElementById(id), view=$('view'), modal=$('modal'), content=$('modal-content');
