@@ -14,3 +14,18 @@ Security boundary: simulation only. The buyer and seller share one browser; samp
 ## Testnet Lab (v0.2)
 JoyID Testnet connection and public RPC tip/capacity queries. No signing, sending or Fiber settlement. SDK pinned to @joyid/ckb 1.1.4 via jsDelivr; public RPC availability varies. Marketplace remains simulated.
 
+## Fiber Testnet Lab v0.3
+
+Requires two independently controlled FNN Testnet nodes with funded channels. No public RPC exposure. See https://www.fiber.world/docs/build/encrypted-data-payment for setup. Node 22+.
+
+Seller creates a public offer using a local node:
+    node fiber/cli.mjs offer http://127.0.0.1:8227 sample.txt offer.json
+
+Buyer inspects the invoice using their own local FNN:
+    node fiber/cli.mjs inspect http://127.0.0.1:8227 offer.json
+
+Pay the invoice only using your Testnet Fiber wallet after verifying amount (1 CKB), receiver, network and fee. No real transfer is initiated by the static site or CLI. Recover after payment using the buyer node:
+    node fiber/cli.mjs recover http://127.0.0.1:8227 offer.json decrypted.txt
+
+Alternatively import the offer on Fiber Lab and enter the buyer node's payment preimage. Browser verification checks possession of the preimage and authenticated encryption, not independent settlement. CLI requires successful get_payment plus valid preimage. Never share preimages publicly. Test fixtures do not prove real node interoperability.
+
