@@ -1,0 +1,46 @@
+import {Fiber,randomSecretKey} from '@nervosnetwork/fiber-js';
+import {seal,offer,unlock,bytes,hex} from '../site/core.mjs';
+import config from './testnet.yml?raw';
+const $=id=>document.getElementById(id), peer={address:'/dns4/bottle.fiber.channel/tcp/443/wss/p2p/QmXen3eUHhywmutEzydCsW4hXBoeVmdET2FJvMX69XJ1Eo',pubkey:'0x02b6d4e3ab86a2ca2fad6fae0ecb2e1e559e0b911939872a90abdda6d20302be71'};
+const states={buyer:{},seller:{}};
+let order,asset,invoice,plaintext,filename='paykey-report.txt',submitted=false;
+function address(script){
+ const b=[0,...bytes(script.code_hash.replace(/^0x/,'')),({data:0,type:1,data1:2,data2:4})[script.hash_type],...bytes(script.args.replace(/^0x/,''))];
+ if(b.includes(undefined))throw Error('Unsupported lock script');
+ let acc=0,bits=0,words=[];for(const x of b){acc=(acc<<8)|x;bits+=8;while(bits>=5){bits-=5;words.push((acc>>>bits)&31)}}if(bits)words.push((acc<<(5-bits))&31);
+ let chk=1;for(const x of [3,3,3,0,3,11,20,...words,0,0,0,0,0,0]){const top=chk>>>25;chk=((chk&0x1ffffff)<<5)^x;[0x3b6a57b2,0x26508e6d,0x1ea119fa,0x3d4233dd,0x2a1462b3].forEach((g,j)=>{if((top>>>j)&1)chk^=g})}chk^=0x2bc830a3;for(let i=0;i<6;i++)words.push((chk>>>(5*(5-i)))&31);return 'ckt1'+words.map(x=>'qpzry9x8gf2tvdw0s3jn54khce6mua7l'[x]).join('');
+}
+function keys(role){const k='paykey-fiber-testnet-v1-'+role;const old=localStorage.getItem(k);if(old){const a=JSON.parse(old);if(!/^[a-f0-9]{64}$/.test(a.fiber)||!/^[a-f0-9]{64}$/.test(a.ckb))throw Error('Invalid saved identity; do not clear data if funded');return a}const a={fiber:hex(randomSecretKey()),ckb:hex(randomSecretKey())};localStorage.setItem(k,JSON.stringify(a));return a}
+for(const role of Object.keys(states)){
+ const e=document.createElement('div');e.className='panel';e.innerHTML='<h2>'+role.toUpperCase()+'</h2><p id="'+role+'-status" role="status">Not started</p><pre id="'+role+'-info"></pre><div class="actions"><button id="'+role+'-start" disabled>Start node</button><button id="'+role+'-refresh" disabled>Refresh state</button><button id="'+role+'-channel" disabled>Open 500 CKB channel</button></div><p><a href="https://faucet.nervos.org/" target="_blank" rel="noopener noreferrer">Testnet faucet ↗</a></p>'; $('nodes').append(e);
+ const s=states[role],status=x=>$(role+'-status').textContent=x;
+ async function refresh(){
+  const info=await s.node.nodeInfo(), peers=await s.node.listPeers(), channels=await s.node.listChannels({});
+  const addr=address(info.default_funding_lock_script);
+  s.ready=(channels.channels||[]).some(c=>c.state?.state_name==='CHANNEL_READY'||c.state==='CHANNEL_READY');
+  s.hasChannel=(channels.channels||[]).length>0;
+  $(role+'-info').textContent='Pubkey: '+info.pubkey+'\nFunding address: '+addr+'\nPeers: '+JSON.stringify(peers)+'\nChannels: '+JSON.stringify(channels);
+  $(role+'-channel').disabled=s.hasChannel||s.opening;
+  $('invoice').disabled=!states.buyer.ready||!states.seller.ready||submitted;
+  status(s.ready?'Channel ready':'Node running; fund the Testnet address before opening a channel');
+ }
+ $(role+'-start').onclick=async()=>{const b=$(role+'-start');b.disabled=true;try{if(!crossOriginIsolated)throw Error('Browser isolation unavailable');if(!navigator.locks)throw Error('Browser Web Locks unavailable');const active=await new Promise(resolve=>navigator.locks.request('paykey-fiber-'+role,{ifAvailable:true},async lock=>{resolve(!!lock);if(lock)await new Promise(done=>{s.release=done})}));if(!active)throw Error('Node is open in another tab');const k=keys(role);s.node=new Fiber();await s.node.start(config,bytes(k.fiber),bytes(k.ckb),undefined,'info','paykey-testnet-'+role);status('Node started; connecting peer');await s.node.connectPeer({address:peer.address,save:true});$(role+'-refresh').disabled=false;await refresh()}catch(e){status(e.message);if(s.node){$(role+'-refresh').disabled=false}else{if(s.release)s.release();b.disabled=false}}};
+ $(role+'-refresh').onclick=()=>refresh().catch(e=>status(e.message));
+ $(role+'-channel').onclick=async()=>{if(s.hasChannel||s.opening)return;if(!confirm('Lock 500 Testnet CKB in a Fiber channel with Bottle? Additional Testnet fees may apply.'))return;s.opening=true;$(role+'-channel').disabled=true;try{await s.node.openChannel({pubkey:peer.pubkey,funding_amount:'0xba43b7400',public:true});await refresh()}catch(e){status('Opening outcome uncertain; refresh before retrying: '+e.message)}};
+}
+async function recover(){
+ if(!order)return;
+ const r=await states.buyer.node.getPayment({payment_hash:'0x'+order.manifest.paymentHash});
+ $('payment').textContent='Fiber payment status: '+r.status;
+ if(r.status!=='Success')return;
+ const p=String(r.payment_preimage||'').replace(/^0x/,'');
+ plaintext=await unlock(asset,order,p);
+ $('payment').textContent='Real Fiber settlement verified; file decrypted. Fee: '+String(r.fee)+' shannons.';
+ $('download').disabled=false;
+}
+$('invoice').onclick=async()=>{const b=$('invoice');b.disabled=true;try{const f=$('asset').files[0];if(f&&f.size>1048576)throw Error('File exceeds 1 MiB');filename=f?.name||'paykey-report.txt';asset=await seal(f?await f.arrayBuffer():new TextEncoder().encode('PayKey real Fiber Testnet report.'));const secret=await offer(asset,{orderId:crypto.randomUUID(),productId:'fiber-real',price:1,fee:0,currency:'Fibt',expires:Date.now()+3600000,filename});const {preimage,...pub}=secret;const result=await states.seller.node.newInvoice({amount:'0x5f5e100',currency:'Fibt',payment_preimage:'0x'+preimage,hash_algorithm:'sha256',expiry:'0xe10',description:'PayKey Testnet report',allow_trampoline_routing:true});invoice=result.invoice_address;if(!invoice.startsWith('fibt'))throw Error('Not a Testnet invoice');order=pub;$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('pay').disabled=false;$('payment').textContent='Testnet invoice created.'}catch(e){$('payment').textContent=e.message;b.disabled=false}};
+$('pay').onclick=async()=>{if(submitted||!order||Date.now()>=order.manifest.expires)return;if(!confirm('Pay 1 Testnet CKB with a maximum fee of 1 Testnet CKB? No Mainnet funds.'))return;submitted=true;$('pay').disabled=true;$('recover').disabled=false;try{await states.buyer.node.sendPayment({invoice,max_fee_amount:'0x5f5e100',timeout:'0x3c'});await recover()}catch(e){$('payment').textContent='Check settlement before retry: '+e.message}};
+$('recover').onclick=()=>recover().catch(e=>$('payment').textContent=e.message);
+$('download').onclick=()=>{const u=URL.createObjectURL(new Blob([plaintext]));const a=document.createElement('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+if(crossOriginIsolated){$('isolation').textContent='Cross-origin isolation ready. Start each node.';for(const role of Object.keys(states))$(role+'-start').disabled=false}else if('serviceWorker' in navigator){$('isolation').textContent='Preparing isolated browser runtime...';try{await navigator.serviceWorker.register(new URL('./coi.js',location.href),{scope:'./'});await navigator.serviceWorker.ready;if(!sessionStorage.getItem('paykey-coi-reload')){sessionStorage.setItem('paykey-coi-reload','1');location.reload()}else $('isolation').textContent='Isolation unavailable; use a regular browser or native FNN.'}catch(e){$('isolation').textContent='Isolation failed: '+e.message}}else $('isolation').textContent='Service workers unsupported; use native FNN.';
+
