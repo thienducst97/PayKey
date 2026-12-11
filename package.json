@@ -1,0 +1,2 @@
+{"name":"paykey-demo","private":true,"type":"module","scripts":{"test":"node --test tests/core.test.mjs","start":"node server.mjs"}}
+
