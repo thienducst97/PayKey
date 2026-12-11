@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createOffer,recover,client,validateOffer} from '../fiber/adapter.mjs';
+const original=new TextEncoder().encode('Fiber sample');
+test('Fiber RPC offer and settlement contract, simulated RPC fixture',async()=>{let secret;const seller=async(m,p)=>{assert.equal(m,'new_invoice');assert.equal(p.currency,'Fibt');assert.equal(p.hash_algorithm,'sha256');secret=p.payment_preimage;return {invoice_address:'fibt-demo-fixture'}};const o=await createOffer(seller,original,'demo.txt');assert.equal(o.asset.fek,undefined);assert.equal(o.order.preimage,undefined);assert.ok(!JSON.stringify(o).includes(secret.slice(2)));const buyer=async(m,p)=>{assert.equal(m,'get_payment');assert.equal(p.payment_hash,'0x'+o.order.manifest.paymentHash);return {status:'Success',payment_preimage:secret}};assert.deepEqual(new Uint8Array(await recover(buyer,o)),original);await assert.rejects(recover(async()=>({status:'Failed'}),o));await assert.rejects(recover(async()=>({status:'Success',payment_preimage:'0x'+'00'.repeat(32)}),o));assert.throws(()=>validateOffer({...o,invoice:'fibb123'}))});
+test('RPC restricted to loopback',()=>{assert.throws(()=>client('https://example.com'));assert.throws(()=>client('http://192.168.1.1:8227'));assert.doesNotThrow(()=>client('http://127.0.0.1:8227'))});
+
