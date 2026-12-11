@@ -23,7 +23,7 @@ jobs:
           node-version: 22
       - run: node --test tests/*.test.mjs
       - run: npm install --no-save --package-lock=false @nervosnetwork/fiber-js@0.10.1 vite@6.4.1
-      - run: npx vite build wasm-src --base=./ --outDir ../site/wasm --emptyOutDir
+      - run: npx vite build wasm-src --base=./ --target=esnext --outDir ../site/wasm --emptyOutDir
       - run: cp wasm-src/coi.js site/wasm/coi.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
