@@ -11,3 +11,6 @@ Demo wallet is initialized with 10,000 virtual CKB. Buy a sample, choose a settl
 
 Security boundary: simulation only. The buyer and seller share one browser; sample source and seller encryption keys are accessible to browser inspection. This is not payment enforcement, a real Fiber invoice, a real wallet, or secure production storage. Never upload confidential assets. Future Fiber adapter must use independent seller key custody, actual settlement verification and channel connectivity.
 
+## Testnet Lab (v0.2)
+JoyID Testnet connection and public RPC tip/capacity queries. No signing, sending or Fiber settlement. SDK pinned to @joyid/ckb 1.1.4 via jsDelivr; public RPC availability varies. Marketplace remains simulated.
+
