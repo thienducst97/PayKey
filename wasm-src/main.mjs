@@ -15,10 +15,16 @@ const product=sampleProducts.find(p=>p.id===productId)||await localProduct(produ
 const invalidProduct=!!productId&&(!product||product.asset?.cipher.length>2097184);
 if(invalidProduct)$('payment').textContent='Product unavailable in this browser or exceeds 1 MiB.';
 let verified=false,fee=null;
-const receiptKey='paykey-fiber-receipt-v1-'+(product?.id||'lab');
+const receiptKey='paykey-fiber-receipt-v1-'+(productId||'lab');
 if(product){$('asset').hidden=true;$('asset-label').textContent=product.name+' — '+product.filename;$('checkout-title').textContent='Fiber checkout: '+product.name}
 function persist(){localStorage.setItem(receiptKey,JSON.stringify({order,asset:{cipher:asset.cipher},invoice,filename,submitted,verified,fee,productName:product?.name||filename}))}
 try{const r=JSON.parse(localStorage.getItem(receiptKey));if(r){({order,asset,invoice,filename,submitted,verified=false,fee=null}=r);$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('payment').textContent='Saved invoice restored. Start both nodes to continue or recover.'}}catch(e){$('payment').textContent='Receipt could not be restored: '+e.message}
+function progress(){
+ const ready=Object.values(states).filter(s=>s.ready).length;
+ $('progress').textContent=ready===2?'Both channels ready. '+(submitted?'Recovering payment.':order?'Invoice ready for confirmation.':'Create an encrypted offer.'):ready+'/2 channels ready. Open or refresh channels if funding is pending.';
+ if(ready===2)$('technical').open=false;
+}
+function capacity(value){try{const n=BigInt(value);return n<0n?'Unavailable':String(n/100000000n)+'.'+String(n%100000000n).padStart(8,'0').replace(/0+$/,'').padEnd(1,'0')+' CKB'}catch{return 'Unavailable'}}
 function address(script){
  const b=[0,...bytes(script.code_hash.replace(/^0x/,'')),({data:0,type:1,data1:2,data2:4})[script.hash_type],...bytes(script.args.replace(/^0x/,''))];
  if(b.includes(undefined))throw Error('Unsupported lock script');
@@ -36,6 +42,9 @@ for(const role of Object.keys(states)){
   $(role+'-summary').textContent=ready.length+' ready channel(s) · '+(peers.peers||[]).length+' peer(s)';
   s.ready=(channels.channels||[]).some(c=>String(c.state?.state_name||c.state).replace(/_/g,'').toLowerCase()==='channelready');
   s.hasChannel=(channels.channels||[]).length>0;
+  const balances=ready.map(c=>'Local: '+capacity(c.local_balance)+' | Remote: '+capacity(c.remote_balance));
+  if(balances.length)$(role+'-summary').textContent+=' · '+balances.join(' ; ');
+  progress();
   $(role+'-info').textContent='Pubkey: '+info.pubkey+'\nFunding address: '+addr+'\nPeers: '+JSON.stringify(peers)+'\nChannels: '+JSON.stringify(channels);
   $(role+'-channel').disabled=s.hasChannel||s.opening;
   $('invoice').disabled=!states.buyer.ready||!states.seller.ready||!!order||invalidProduct;
@@ -44,24 +53,32 @@ for(const role of Object.keys(states)){
   if(role==='buyer'&&submitted&&s.ready)await recover().catch(e=>$('payment').textContent=e.message);
   status(s.ready?'Channel ready':s.hasChannel?'Channel funding: '+(channels.channels[0].state?.state_name||'Pending'):'Node running; fund the Testnet address before opening a channel');
  }
- $(role+'-start').onclick=async()=>{const b=$(role+'-start');b.disabled=true;try{if(!crossOriginIsolated)throw Error('Browser isolation unavailable');if(!navigator.locks)throw Error('Browser Web Locks unavailable');const active=await new Promise(resolve=>navigator.locks.request('paykey-fiber-'+role,{ifAvailable:true},async lock=>{resolve(!!lock);if(lock)await new Promise(done=>{s.release=done})}));if(!active)throw Error('Node is open in another tab');const k=keys(role);s.node=new Fiber();await s.node.start(config,bytes(k.fiber),bytes(k.ckb),undefined,'info','paykey-testnet-'+role);status('Node started; connecting peer');await s.node.connectPeer({address:peer.address,save:true});$(role+'-refresh').disabled=false;await refresh()}catch(e){status(e.message);if(s.node){$(role+'-refresh').disabled=false}else{if(s.release)s.release();b.disabled=false}}};
+ $(role+'-start').onclick=async()=>{const b=$(role+'-start');if(b.disabled)return;b.disabled=true;try{if(!crossOriginIsolated)throw Error('Browser isolation unavailable');if(!navigator.locks)throw Error('Browser Web Locks unavailable');const active=await new Promise(resolve=>navigator.locks.request('paykey-fiber-'+role,{ifAvailable:true},async lock=>{resolve(!!lock);if(lock)await new Promise(done=>{s.release=done})}));if(!active)throw Error('Node is open in another tab');const k=keys(role);s.node=new Fiber();await s.node.start(config,bytes(k.fiber),bytes(k.ckb),undefined,'info','paykey-testnet-'+role);status('Node started; connecting peer');await s.node.connectPeer({address:peer.address,save:true});$(role+'-refresh').disabled=false;await refresh()}catch(e){status(e.message);if(s.node){$(role+'-refresh').disabled=false}else{if(s.release)s.release();b.disabled=false}}};
  $(role+'-refresh').onclick=()=>refresh().catch(e=>status(e.message));
  $(role+'-channel').onclick=async()=>{if(s.hasChannel||s.opening)return;if(!confirm('Lock 500 Testnet CKB in a Fiber channel with Bottle? Additional Testnet fees may apply.'))return;s.opening=true;$(role+'-channel').disabled=true;try{await s.node.openChannel({pubkey:peer.pubkey,funding_amount:'0xba43b7400',public:true});await refresh()}catch(e){status('Opening outcome uncertain; refresh before retrying: '+e.message)}};
+}
+$('prepare').onclick=async()=>{const b=$('prepare');b.disabled=true;$('progress').textContent='Starting buyer and seller nodes…';try{for(const role of Object.keys(states)){if(!$(role+'-start').disabled)await $(role+'-start').onclick()}progress()}finally{b.disabled=false;$('refresh-all').disabled=false}};
+$('refresh-all').onclick=async()=>{for(const role of Object.keys(states))if(!$(role+'-refresh').disabled)await $(role+'-refresh').onclick();progress()};
+let polling=false;
+async function pollSettlement(){
+ if(polling)return;polling=true;
+ try{for(let i=0;i<20;i++){try{const status=await recover();if(status==='Success'||status==='Failed')return}catch(e){$('payment').textContent='Waiting for settlement: '+e.message}await new Promise(r=>setTimeout(r,3000))}if(!verified)$('payment').textContent='Settlement not confirmed yet. Use Check settlement; do not pay again.'}finally{polling=false}
 }
 async function recover(){
  if(!order)return;
  const r=await states.buyer.node.getPayment({payment_hash:'0x'+order.manifest.paymentHash});
  $('payment').textContent='Fiber payment status: '+r.status;
- if(r.status!=='Success')return;
+ if(r.status!=='Success')return r.status;
  const p=String(r.payment_preimage||'').replace(/^0x/,'');
  plaintext=await unlock(asset,order,p);
  verified=true;fee=String(r.fee);try{persist()}catch(e){$('payment').textContent='Receipt update failed: '+e.message;}
  $('payment').textContent='Real Fiber settlement verified; file decrypted. Fee: '+String(r.fee)+' shannons.';
  $('download').disabled=false;
+ return 'Success';
 }
 $('invoice').onclick=async()=>{const b=$('invoice');b.disabled=true;try{const f=$('asset').files[0];if(invalidProduct)throw Error('Product unavailable');if(f&&f.size>1048576)throw Error('File exceeds 1 MiB');filename=product?.filename||f?.name||'paykey-report.txt';asset=product?.asset||await seal(product?new TextEncoder().encode(product.data):f?await f.arrayBuffer():new TextEncoder().encode('PayKey real Fiber Testnet report.'));const secret=await offer(asset,{orderId:crypto.randomUUID(),productId:product?.id||'fiber-real',price:1,fee:0,currency:'Fibt',expires:Date.now()+3600000,filename});const {preimage,...pub}=secret;const result=await states.seller.node.newInvoice({amount:'0x5f5e100',currency:'Fibt',payment_preimage:'0x'+preimage,hash_algorithm:'sha256',expiry:'0xe10',description:product?.name||'PayKey Testnet report',allow_trampoline_routing:true});invoice=result.invoice_address;if(!invoice.startsWith('fibt'))throw Error('Not a Testnet invoice');order=pub;persist();$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('pay').disabled=false;$('payment').textContent='Testnet invoice created.'}catch(e){$('payment').textContent=e.message;b.disabled=false}};
-$('pay').onclick=async()=>{if(submitted||!order||Date.now()>=order.manifest.expires)return;if(!confirm('Pay 1 Testnet CKB with a maximum fee of 1 Testnet CKB? No Mainnet funds.'))return;submitted=true;try{persist()}catch(e){submitted=false;$('payment').textContent='Could not save receipt: '+e.message;return}$('pay').disabled=true;$('recover').disabled=false;try{await states.buyer.node.sendPayment({invoice,max_fee_amount:'0x5f5e100',timeout:'0x3c'});await recover()}catch(e){$('payment').textContent='Check settlement before retry: '+e.message}};
+$('pay').onclick=async()=>{if(submitted||!order||Date.now()>=order.manifest.expires)return;if(!confirm('Pay 1 Testnet CKB with a maximum fee of 1 Testnet CKB? No Mainnet funds.'))return;submitted=true;try{persist()}catch(e){submitted=false;$('payment').textContent='Could not save receipt: '+e.message;return}$('pay').disabled=true;$('recover').disabled=false;try{await states.buyer.node.sendPayment({invoice,max_fee_amount:'0x5f5e100',timeout:'0x3c'});await pollSettlement()}catch(e){$('payment').textContent='Checking uncertain settlement: '+e.message;await pollSettlement()}};
 $('recover').onclick=()=>recover().catch(e=>$('payment').textContent=e.message);
 $('download').onclick=()=>{const u=URL.createObjectURL(new Blob([plaintext]));const a=document.createElement('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
-if(crossOriginIsolated){$('isolation').textContent='Cross-origin isolation ready. Start each node.';for(const role of Object.keys(states))$(role+'-start').disabled=false}else if('serviceWorker' in navigator){$('isolation').textContent='Preparing isolated browser runtime...';try{await navigator.serviceWorker.register(new URL('./coi.js',location.href),{scope:'./'});await navigator.serviceWorker.ready;if(!sessionStorage.getItem('paykey-coi-reload')){sessionStorage.setItem('paykey-coi-reload','1');location.reload()}else $('isolation').textContent='Isolation unavailable; use a regular browser or native FNN.'}catch(e){$('isolation').textContent='Isolation failed: '+e.message}}else $('isolation').textContent='Service workers unsupported; use native FNN.';
+if(crossOriginIsolated){$('isolation').textContent='Cross-origin isolation ready. Start each node.';$('prepare').disabled=false;for(const role of Object.keys(states))$(role+'-start').disabled=false}else if('serviceWorker' in navigator){$('isolation').textContent='Preparing isolated browser runtime...';try{await navigator.serviceWorker.register(new URL('./coi.js',location.href),{scope:'./'});await navigator.serviceWorker.ready;if(!sessionStorage.getItem('paykey-coi-reload')){sessionStorage.setItem('paykey-coi-reload','1');location.reload()}else $('isolation').textContent='Isolation unavailable; use a regular browser or native FNN.'}catch(e){$('isolation').textContent='Isolation failed: '+e.message}}else $('isolation').textContent='Service workers unsupported; use native FNN.';
 
