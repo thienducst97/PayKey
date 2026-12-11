@@ -6,11 +6,19 @@ const $=id=>document.getElementById(id), peer={address:'/dns4/bottle.fiber.chann
 const states={buyer:{},seller:{}};
 let order,asset,invoice,plaintext,filename='paykey-report.txt',submitted=false;
 const productId=new URLSearchParams(location.search).get('product');
-const product=sampleProducts.find(p=>p.id===productId);
+async function localProduct(id){
+ if(!id)return null;
+ const db=await new Promise((resolve,reject)=>{const r=indexedDB.open('paykey-demo',1);r.onupgradeneeded=()=>r.result.createObjectStore('products',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+ try{return await new Promise((resolve,reject)=>{const r=db.transaction('products').objectStore('products').get(id);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}finally{db.close()}
+}
+const product=sampleProducts.find(p=>p.id===productId)||await localProduct(productId);
+const invalidProduct=!!productId&&(!product||product.asset?.cipher.length>2097184);
+if(invalidProduct)$('payment').textContent='Product unavailable in this browser or exceeds 1 MiB.';
+let verified=false,fee=null;
 const receiptKey='paykey-fiber-receipt-v1-'+(product?.id||'lab');
 if(product){$('asset').hidden=true;$('asset-label').textContent=product.name+' — '+product.filename;$('checkout-title').textContent='Fiber checkout: '+product.name}
-function persist(){localStorage.setItem(receiptKey,JSON.stringify({order,asset:{cipher:asset.cipher},invoice,filename,submitted}))}
-try{const r=JSON.parse(localStorage.getItem(receiptKey));if(r){({order,asset,invoice,filename,submitted}=r);$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('payment').textContent='Saved invoice restored. Start both nodes to continue or recover.'}}catch(e){$('payment').textContent='Receipt could not be restored: '+e.message}
+function persist(){localStorage.setItem(receiptKey,JSON.stringify({order,asset:{cipher:asset.cipher},invoice,filename,submitted,verified,fee,productName:product?.name||filename}))}
+try{const r=JSON.parse(localStorage.getItem(receiptKey));if(r){({order,asset,invoice,filename,submitted,verified=false,fee=null}=r);$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('payment').textContent='Saved invoice restored. Start both nodes to continue or recover.'}}catch(e){$('payment').textContent='Receipt could not be restored: '+e.message}
 function address(script){
  const b=[0,...bytes(script.code_hash.replace(/^0x/,'')),({data:0,type:1,data1:2,data2:4})[script.hash_type],...bytes(script.args.replace(/^0x/,''))];
  if(b.includes(undefined))throw Error('Unsupported lock script');
@@ -19,18 +27,21 @@ function address(script){
 }
 function keys(role){const k='paykey-fiber-testnet-v1-'+role;const old=localStorage.getItem(k);if(old){const a=JSON.parse(old);if(!/^[a-f0-9]{64}$/.test(a.fiber)||!/^[a-f0-9]{64}$/.test(a.ckb))throw Error('Invalid saved identity; do not clear data if funded');return a}const a={fiber:hex(randomSecretKey()),ckb:hex(randomSecretKey())};localStorage.setItem(k,JSON.stringify(a));return a}
 for(const role of Object.keys(states)){
- const e=document.createElement('div');e.className='panel';e.innerHTML='<h2>'+role.toUpperCase()+'</h2><p id="'+role+'-status" role="status">Not started</p><pre id="'+role+'-info"></pre><div class="actions"><button id="'+role+'-start" disabled>Start node</button><button id="'+role+'-refresh" disabled>Refresh state</button><button id="'+role+'-channel" disabled>Open 500 CKB channel</button></div><p><a href="https://faucet.nervos.org/" target="_blank" rel="noopener noreferrer">Testnet faucet ↗</a></p>'; $('nodes').append(e);
+ const e=document.createElement('div');e.className='panel';e.innerHTML='<h2>'+role.toUpperCase()+'</h2><p id="'+role+'-status" role="status">Not started</p><p id="'+role+'-summary"></p><pre id="'+role+'-info"></pre><div class="actions"><button id="'+role+'-start" disabled>Start node</button><button id="'+role+'-refresh" disabled>Refresh state</button><button id="'+role+'-channel" disabled>Open 500 CKB channel</button></div><p><a href="https://faucet.nervos.org/" target="_blank" rel="noopener noreferrer">Testnet faucet ↗</a></p>'; $('nodes').append(e);
  const s=states[role],status=x=>$(role+'-status').textContent=x;
  async function refresh(){
   const info=await s.node.nodeInfo(), peers=await s.node.listPeers(), channels=await s.node.listChannels({});
   const addr=address(info.default_funding_lock_script);
+  const ready=(channels.channels||[]).filter(c=>String(c.state?.state_name||c.state).replace(/_/g,'').toLowerCase()==='channelready');
+  $(role+'-summary').textContent=ready.length+' ready channel(s) · '+(peers.peers||[]).length+' peer(s)';
   s.ready=(channels.channels||[]).some(c=>String(c.state?.state_name||c.state).replace(/_/g,'').toLowerCase()==='channelready');
   s.hasChannel=(channels.channels||[]).length>0;
   $(role+'-info').textContent='Pubkey: '+info.pubkey+'\nFunding address: '+addr+'\nPeers: '+JSON.stringify(peers)+'\nChannels: '+JSON.stringify(channels);
   $(role+'-channel').disabled=s.hasChannel||s.opening;
-  $('invoice').disabled=!states.buyer.ready||!states.seller.ready||!!order;
+  $('invoice').disabled=!states.buyer.ready||!states.seller.ready||!!order||invalidProduct;
   $('pay').disabled=!states.buyer.ready||!states.seller.ready||!order||submitted||Date.now()>=order.manifest.expires;
   $('recover').disabled=!states.buyer.ready||!submitted;
+  if(role==='buyer'&&submitted&&s.ready)await recover().catch(e=>$('payment').textContent=e.message);
   status(s.ready?'Channel ready':s.hasChannel?'Channel funding: '+(channels.channels[0].state?.state_name||'Pending'):'Node running; fund the Testnet address before opening a channel');
  }
  $(role+'-start').onclick=async()=>{const b=$(role+'-start');b.disabled=true;try{if(!crossOriginIsolated)throw Error('Browser isolation unavailable');if(!navigator.locks)throw Error('Browser Web Locks unavailable');const active=await new Promise(resolve=>navigator.locks.request('paykey-fiber-'+role,{ifAvailable:true},async lock=>{resolve(!!lock);if(lock)await new Promise(done=>{s.release=done})}));if(!active)throw Error('Node is open in another tab');const k=keys(role);s.node=new Fiber();await s.node.start(config,bytes(k.fiber),bytes(k.ckb),undefined,'info','paykey-testnet-'+role);status('Node started; connecting peer');await s.node.connectPeer({address:peer.address,save:true});$(role+'-refresh').disabled=false;await refresh()}catch(e){status(e.message);if(s.node){$(role+'-refresh').disabled=false}else{if(s.release)s.release();b.disabled=false}}};
@@ -44,10 +55,11 @@ async function recover(){
  if(r.status!=='Success')return;
  const p=String(r.payment_preimage||'').replace(/^0x/,'');
  plaintext=await unlock(asset,order,p);
+ verified=true;fee=String(r.fee);try{persist()}catch(e){$('payment').textContent='Receipt update failed: '+e.message;}
  $('payment').textContent='Real Fiber settlement verified; file decrypted. Fee: '+String(r.fee)+' shannons.';
  $('download').disabled=false;
 }
-$('invoice').onclick=async()=>{const b=$('invoice');b.disabled=true;try{const f=$('asset').files[0];if(f&&f.size>1048576)throw Error('File exceeds 1 MiB');filename=product?.filename||f?.name||'paykey-report.txt';asset=await seal(product?new TextEncoder().encode(product.data):f?await f.arrayBuffer():new TextEncoder().encode('PayKey real Fiber Testnet report.'));const secret=await offer(asset,{orderId:crypto.randomUUID(),productId:product?.id||'fiber-real',price:1,fee:0,currency:'Fibt',expires:Date.now()+3600000,filename});const {preimage,...pub}=secret;const result=await states.seller.node.newInvoice({amount:'0x5f5e100',currency:'Fibt',payment_preimage:'0x'+preimage,hash_algorithm:'sha256',expiry:'0xe10',description:product?.name||'PayKey Testnet report',allow_trampoline_routing:true});invoice=result.invoice_address;if(!invoice.startsWith('fibt'))throw Error('Not a Testnet invoice');order=pub;persist();$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('pay').disabled=false;$('payment').textContent='Testnet invoice created.'}catch(e){$('payment').textContent=e.message;b.disabled=false}};
+$('invoice').onclick=async()=>{const b=$('invoice');b.disabled=true;try{const f=$('asset').files[0];if(invalidProduct)throw Error('Product unavailable');if(f&&f.size>1048576)throw Error('File exceeds 1 MiB');filename=product?.filename||f?.name||'paykey-report.txt';asset=product?.asset||await seal(product?new TextEncoder().encode(product.data):f?await f.arrayBuffer():new TextEncoder().encode('PayKey real Fiber Testnet report.'));const secret=await offer(asset,{orderId:crypto.randomUUID(),productId:product?.id||'fiber-real',price:1,fee:0,currency:'Fibt',expires:Date.now()+3600000,filename});const {preimage,...pub}=secret;const result=await states.seller.node.newInvoice({amount:'0x5f5e100',currency:'Fibt',payment_preimage:'0x'+preimage,hash_algorithm:'sha256',expiry:'0xe10',description:product?.name||'PayKey Testnet report',allow_trampoline_routing:true});invoice=result.invoice_address;if(!invoice.startsWith('fibt'))throw Error('Not a Testnet invoice');order=pub;persist();$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('pay').disabled=false;$('payment').textContent='Testnet invoice created.'}catch(e){$('payment').textContent=e.message;b.disabled=false}};
 $('pay').onclick=async()=>{if(submitted||!order||Date.now()>=order.manifest.expires)return;if(!confirm('Pay 1 Testnet CKB with a maximum fee of 1 Testnet CKB? No Mainnet funds.'))return;submitted=true;try{persist()}catch(e){submitted=false;$('payment').textContent='Could not save receipt: '+e.message;return}$('pay').disabled=true;$('recover').disabled=false;try{await states.buyer.node.sendPayment({invoice,max_fee_amount:'0x5f5e100',timeout:'0x3c'});await recover()}catch(e){$('payment').textContent='Check settlement before retry: '+e.message}};
 $('recover').onclick=()=>recover().catch(e=>$('payment').textContent=e.message);
 $('download').onclick=()=>{const u=URL.createObjectURL(new Blob([plaintext]));const a=document.createElement('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
