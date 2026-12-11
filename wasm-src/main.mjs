@@ -17,12 +17,12 @@ for(const role of Object.keys(states)){
  async function refresh(){
   const info=await s.node.nodeInfo(), peers=await s.node.listPeers(), channels=await s.node.listChannels({});
   const addr=address(info.default_funding_lock_script);
-  s.ready=(channels.channels||[]).some(c=>c.state?.state_name==='CHANNEL_READY'||c.state==='CHANNEL_READY');
+  s.ready=(channels.channels||[]).some(c=>String(c.state?.state_name||c.state).replace(/_/g,'').toLowerCase()==='channelready');
   s.hasChannel=(channels.channels||[]).length>0;
   $(role+'-info').textContent='Pubkey: '+info.pubkey+'\nFunding address: '+addr+'\nPeers: '+JSON.stringify(peers)+'\nChannels: '+JSON.stringify(channels);
   $(role+'-channel').disabled=s.hasChannel||s.opening;
   $('invoice').disabled=!states.buyer.ready||!states.seller.ready||submitted;
-  status(s.ready?'Channel ready':'Node running; fund the Testnet address before opening a channel');
+  status(s.ready?'Channel ready':s.hasChannel?'Channel funding: '+(channels.channels[0].state?.state_name||'Pending'):'Node running; fund the Testnet address before opening a channel');
  }
  $(role+'-start').onclick=async()=>{const b=$(role+'-start');b.disabled=true;try{if(!crossOriginIsolated)throw Error('Browser isolation unavailable');if(!navigator.locks)throw Error('Browser Web Locks unavailable');const active=await new Promise(resolve=>navigator.locks.request('paykey-fiber-'+role,{ifAvailable:true},async lock=>{resolve(!!lock);if(lock)await new Promise(done=>{s.release=done})}));if(!active)throw Error('Node is open in another tab');const k=keys(role);s.node=new Fiber();await s.node.start(config,bytes(k.fiber),bytes(k.ckb),undefined,'info','paykey-testnet-'+role);status('Node started; connecting peer');await s.node.connectPeer({address:peer.address,save:true});$(role+'-refresh').disabled=false;await refresh()}catch(e){status(e.message);if(s.node){$(role+'-refresh').disabled=false}else{if(s.release)s.release();b.disabled=false}}};
  $(role+'-refresh').onclick=()=>refresh().catch(e=>status(e.message));
