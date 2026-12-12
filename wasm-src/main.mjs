@@ -73,6 +73,21 @@ $('primary').onclick=async()=>{
  }finally{busy=false;progress()}
 };
 function capacity(value){try{const n=BigInt(value);return n<0n?'Unavailable':String(n/100000000n)+'.'+String(n%100000000n).padStart(8,'0').replace(/0+$/,'').padEnd(1,'0')+' CKB'}catch{return 'Unavailable'}}
+function showMoneyFlow(price, rawFee){
+ const amount=BigInt(price)*100000000n;
+ let fee=null;
+ try{
+  if(typeof rawFee==='string'&&/^(0x[0-9a-f]+|[0-9]+)$/i.test(rawFee)||typeof rawFee==='bigint'||Number.isSafeInteger(rawFee)){
+   const parsed=BigInt(rawFee);
+   if(parsed>=0n)fee=parsed;
+  }
+ }catch{}
+ const display=value=>value===null?'Chưa rõ':capacity(value)+' Testnet';
+ $('buyer-paid').textContent=display(fee===null?null:amount+fee);
+ $('seller-received').textContent=display(amount);
+ $('fiber-fee').textContent=display(fee);
+ $('money-flow').hidden=false;
+}
 function address(script){
  const b=[0,...bytes(script.code_hash.replace(/^0x/,'')),({data:0,type:1,data1:2,data2:4})[script.hash_type],...bytes(script.args.replace(/^0x/,''))];
  if(b.includes(undefined))throw Error('Unsupported lock script');
@@ -141,8 +156,8 @@ async function recover(){
  if(r.status!=='Success')return r.status;
  const p=String(r.payment_preimage||'').replace(/^0x/,'');
  plaintext=await unlock(asset,order,p);
- verified=true;fee=String(r.fee);try{persist()}catch(e){$('payment').textContent='Receipt update failed: '+e.message;}
- $('payment').textContent='Đã xác minh thanh toán. Phí Fiber: '+capacity(r.fee)+'.';
+ verified=true;fee=String(r.fee);try{persist();$('payment').textContent=''}catch(e){$('payment').textContent='Không lưu được biên lai: '+e.message;}
+ showMoneyFlow(order.manifest.price,r.fee);
  $('download').disabled=false;
  return 'Success';
 }
