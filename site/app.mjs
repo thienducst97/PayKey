@@ -1,8 +1,7 @@
-import './wallet.mjs';
 import {summaries,totals} from './receipts.mjs';
 import {sampleProducts} from './catalog.mjs';
 import {renderFiber} from './fiber.mjs?v=04';
-import {renderTestnet} from './lab.mjs?v=11';
+import {renderTestnet} from './lab.mjs?v=12';
 import {seal,unlock,MockPayment} from './core.mjs';
 const $=id=>document.getElementById(id), view=$('view'), modal=$('modal'), content=$('modal-content');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -21,7 +20,16 @@ function connect(){state.connected=true;save();header();toast('Demo wallet conne
 $('wallet').onclick=()=>{if(!state.connected){connect();return}content.innerHTML='<h2>Demo wallet</h2><p>Simulated balance</p><h1 style="font-size:42px">'+state.balance.toLocaleString()+' CKB</h1><p>Address: demo_wallet_001 (not a blockchain address)</p><div class="actions"><button id="disconnect">Disconnect</button><button class="ghost" id="reset">Reset balance & history</button><button class="ghost" id="close">Close</button></div>';modal.showModal();$('disconnect').onclick=()=>{state.connected=false;save();header();modal.close()};$('reset').onclick=()=>{if(confirm('Reset demo balance and purchase history?')){state={connected:true,balance:10000,orders:[]};save();header();modal.close();render()}};$('close').onclick=()=>modal.close()};
 $('theme').onclick=()=>{document.body.classList.toggle('light');localStorage.setItem('paykey-theme',document.body.classList.contains('light')?'light':'dark')};document.body.classList.toggle('light',localStorage.getItem('paykey-theme')==='light');
 function card(p,i){return '<article class="card"><div class="art v'+i%3+'">'+esc(p.icon||'◇')+'</div><p class="tag">'+esc(p.category)+'</p><h3>'+esc(p.name)+'</h3><p>'+esc(p.description)+'</p><div class="row"><span class="price">'+p.price+' CKB</span><a href="#product/'+encodeURIComponent(p.id)+'"><button>View asset →</button></a></div></article>'}
-function market(){view.innerHTML='<div class="hero"><div><div class="eyebrow">THE OPEN DIGITAL MARKET</div><h1>Digital assets,<br>unlocked.</h1><p>Discover independent creations. Simulate a CKB payment and unlock encrypted files directly in your browser.</p><a href="#catalog"><button>Explore assets →</button></a></div><div class="diagram"><div class="eyebrow">ATOMIC UNLOCK / DEMO</div><div>01 &nbsp; <b>Encrypted asset</b> — AES-256-GCM</div><div>02 &nbsp; <b>Simulated CKB payment</b> — SHA-256</div><div>03 &nbsp; <b>Local decryption</b> — download</div><p>Real cryptography. Simulated settlement.</p></div></div><div id="catalog" class="row section-head"><h2>Featured assets</h2><span class="muted">'+products.length+' digital products</span></div><div class="grid">'+products.map(card).join('')+'</div>'}
+function market(){
+ view.innerHTML = `<section class="market-intro">
+   <h1>Marketplace</h1>
+   <p>Try buying and unlocking a digital file with demo CKB or Fiber Testnet.</p>
+   <a class="market-link" href="./wasm/?product=workflow">Try Fiber Testnet →</a>
+ </section>
+ <section id="catalog" aria-label="Available assets">
+   <div class="grid">${products.map(card).join('')}</div>
+ </section>`;
+}
 function detail(id){const p=products.find(x=>x.id===id);if(!p){market();return}const a=assets.get(id);view.innerHTML='<p><a href="#market">← Marketplace</a></p><div class="detail"><div class="art">'+esc(p.icon||'◇')+'</div><div><span class="tag">ENCRYPTED ASSET</span><h1 style="font-size:46px">'+esc(p.name)+'</h1><p>'+esc(p.description)+'</p><p>File: '+esc(p.filename)+'</p><p class="price">'+p.price+' CKB</p><button id="buy">Buy with demo CKB →</button><p>Simulated settlement. Actual file decryption.</p>'+ (a.cipher.length<=2097184?'<p><a href="./wasm/?product='+encodeURIComponent(id)+'"><button>Buy via Fiber Testnet — 1 CKB</button></a></p><p>Real Testnet settlement; separate from demo balance.</p>':'<p>Files larger than 1 MiB remain simulation-only.</p>')+'</div></div><div class="panel"><h3>Cryptographic manifest</h3><p>SHA-256 ciphertext fingerprint</p><pre>'+a.digest+'</pre><p>Each invoice wraps the same file key using a unique random preimage.</p></div>';$('buy').onclick=()=>checkout(p)}
 let active=null;
 async function checkout(p){if(active)return;if(!state.connected)connect();active='creating';try{const id=crypto.randomUUID(),terms={orderId:id,productId:p.id,price:p.price,fee:1,currency:'DEMO_CKB',expires:Date.now()+60000};const order=await pay.create(assets.get(p.id),terms);active=id;content.innerHTML='<h2>Confirm payment</h2><span class="tag">SIMULATED INVOICE</span><p>'+esc(p.name)+'</p><div class="step row"><span>Asset</span><b>'+p.price+' CKB</b></div><div class="step row"><span>Demo routing fee</span><b>1 CKB</b></div><div class="step row"><span>Total</span><b>'+(p.price+1)+' CKB</b></div><p>Available: '+state.balance+' CKB · Invoice valid for 60 seconds</p><details><summary>Payment hash</summary><pre>'+order.manifest.paymentHash+'</pre></details><label for="scenario">Test scenario</label><select id="scenario"><option value="success">Successful payment</option><option value="failed">Routing failure</option><option value="expired">Expired invoice</option><option value="cancelled">Cancelled payment</option></select><p id="error" role="alert"></p><div class="actions"><button id="confirm">Confirm payment</button><button class="ghost" id="cancel">Cancel</button></div>';modal.showModal();$('cancel').onclick=()=>modal.close();$('confirm').onclick=async()=>{const btn=$('confirm');btn.disabled=true;try{const receipt=pay.settle(id,state.balance,$('scenario').value);state.balance=receipt.balance;state.orders.unshift({id,product:p.name,price:p.price,fee:1,status:'paid',date:new Date().toISOString(),hash:order.manifest.paymentHash});save();header();const data=await unlock(assets.get(p.id),order,receipt.preimage);state.orders[0].status='unlocked';save();content.innerHTML='<span class="tag">SIMULATED SETTLEMENT</span><h2 class="success">✓ Asset unlocked</h2><div class="step">✓ Payment recorded</div><div class="step">✓ SHA-256 preimage verified</div><div class="step">✓ AES-GCM envelope authenticated</div><div class="step">✓ Ciphertext integrity verified</div><p>File decrypted locally: '+esc(p.filename)+'</p><div class="actions"><button id="download">Download file</button><button class="ghost" id="done">Done</button></div>';$('download').onclick=()=>download(data,p.filename);$('done').onclick=()=>modal.close()}catch(e){if(!$('error'))return;$('error').textContent=e.message;state.orders.unshift({id,product:p.name,price:p.price,fee:0,status:'error: '+e.message,date:new Date().toISOString()});save();$('cancel').textContent='Close'}}}catch(e){active=null;toast(e.message)}}
@@ -37,4 +45,18 @@ function dashboard(){
 }
 function render(){header();const h=location.hash.slice(1);if(h==='dashboard')dashboard();else if(h==='fiber')renderFiber();else if(h==='testnet')renderTestnet();else if(h==='seller')seller();else if(h==='history')history();else if(h.startsWith('product/'))detail(decodeURIComponent(h.slice(8)));else{market();if(h==='catalog')document.getElementById('catalog').scrollIntoView()}}
 window.addEventListener('hashchange',render);render();
+
+const more = document.querySelector('.site-more');
+more.addEventListener('click', event => {
+ if (event.target.closest('a')) more.open = false;
+});
+document.addEventListener('click', event => {
+ if (more.open && !more.contains(event.target)) more.open = false;
+});
+more.addEventListener('keydown', event => {
+ if (event.key === 'Escape') {
+  more.open = false;
+  more.querySelector('summary').focus();
+ }
+});
 
