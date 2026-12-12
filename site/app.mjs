@@ -1,7 +1,8 @@
+import './wallet.mjs';
 import {summaries,totals} from './receipts.mjs';
 import {sampleProducts} from './catalog.mjs';
 import {renderFiber} from './fiber.mjs?v=04';
-import {renderTestnet} from './lab.mjs';
+import {renderTestnet} from './lab.mjs?v=11';
 import {seal,unlock,MockPayment} from './core.mjs';
 const $=id=>document.getElementById(id), view=$('view'), modal=$('modal'), content=$('modal-content');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,7 +16,7 @@ const store=await new Promise((resolve,reject)=>{const r=indexedDB.open('paykey-
 const db=(mode,fn)=>new Promise((resolve,reject)=>{const t=store.transaction('products',mode),r=fn(t.objectStore('products'));t.oncomplete=()=>resolve(r.result);t.onerror=()=>reject(t.error)});
 for(const p of await db('readonly',s=>s.getAll())){assets.set(p.id,p.asset);products.push(p)}
 function toast(msg){$('toast').textContent=msg;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3500)}
-function header(){$('wallet').textContent=state.connected?state.balance.toLocaleString()+' CKB · Demo':'Connect wallet'}
+function header(){$('wallet').textContent=state.connected?state.balance.toLocaleString()+' CKB · Demo':'Demo wallet'}
 function connect(){state.connected=true;save();header();toast('Demo wallet connected. No real wallet or funds.')}
 $('wallet').onclick=()=>{if(!state.connected){connect();return}content.innerHTML='<h2>Demo wallet</h2><p>Simulated balance</p><h1 style="font-size:42px">'+state.balance.toLocaleString()+' CKB</h1><p>Address: demo_wallet_001 (not a blockchain address)</p><div class="actions"><button id="disconnect">Disconnect</button><button class="ghost" id="reset">Reset balance & history</button><button class="ghost" id="close">Close</button></div>';modal.showModal();$('disconnect').onclick=()=>{state.connected=false;save();header();modal.close()};$('reset').onclick=()=>{if(confirm('Reset demo balance and purchase history?')){state={connected:true,balance:10000,orders:[]};save();header();modal.close();render()}};$('close').onclick=()=>modal.close()};
 $('theme').onclick=()=>{document.body.classList.toggle('light');localStorage.setItem('paykey-theme',document.body.classList.contains('light')?'light':'dark')};document.body.classList.toggle('light',localStorage.getItem('paykey-theme')==='light');
