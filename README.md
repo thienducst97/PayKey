@@ -52,3 +52,16 @@ Pay the invoice only using your Testnet Fiber wallet after verifying amount (1 C
 
 Alternatively import the offer on Fiber Lab and enter the buyer node's payment preimage. Browser verification checks possession of the preimage and authenticated encryption, not independent settlement. CLI requires successful get_payment plus valid preimage. Never share preimages publicly. Test fixtures do not prove real node interoperability.
 
+## Sponsored Fiber checkout
+
+Run one service instance on the same host as two funded Fiber Testnet nodes with an active payment route. Bind both RPC servers to loopback and keep the order directory on persistent private storage. The checkout service listens on loopback port 4180. Publish it behind an HTTPS reverse proxy on a dedicated origin, then link that URL from GitHub Pages. Before public use, configure rate limiting at the proxy and verify a complete payment with the funded nodes. The service permits 20 reserved attempts by default and caps the routing fee at 0.1 Testnet CKB per attempt. Use only Testnet nodes.
+
+Set the following environment variables and run `node fiber/sponsored.mjs --serve`:
+
+- PAYKEY_BUYER_RPC and PAYKEY_SELLER_RPC: distinct loopback FNN RPC URLs.
+- PAYKEY_PUBLIC_ORIGIN: exact HTTPS origin, without a path. Use http://127.0.0.1:4180 for local testing.
+- PAYKEY_ORDER_DIR: persistent directory for order records and attempt limits.
+- PAYKEY_ORDER_LIMIT: optional maximum reserved attempts, 1 to 100.
+
+Orders with an uncertain submission remain checkable by order ID. Inspect them on the buyer node before any operator intervention. Do not delete the order directory to retry an uncertain payment.
+
