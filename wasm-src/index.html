@@ -1,2 +1,49 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PayKey | Live Fiber Testnet</title><link rel="stylesheet" href="../style.css?v=13"><main><p><a href="../#market">Back to marketplace</a></p><a href="../#fiber">← PayKey</a><h1 style="font-size:48px">PayKey Live Checkout</h1><p>Experimental Testnet only. Independent buyer and seller keys are held in this browser. Never deposit Mainnet funds. Do not clear browser data while channels are open.</p><div id="isolation" class="panel">Checking browser isolation...</div><div class="panel"><span class="tag">LIVE TESTNET · DEMO MODE</span><h2>1. Prepare checkout</h2><p id="progress" role="status">Waiting for nodes.</p><button id="prepare" disabled>Prepare both nodes</button> <button id="refresh-all" disabled>Refresh channels</button></div><details id="technical" open><summary>Payment route and funding</summary><p>Buyer and seller use funded channels through the Bottle peer.</p><div id="nodes" class="route-nodes"></div></details><div class="panel" id="transaction"><h2 id="checkout-title">2. Atomic file purchase</h2><p>Both nodes must have ready channels before purchase. Price: 1 Testnet CKB; maximum routing fee: 1 Testnet CKB.</p><label id="asset-label" for="asset">Sample report or file (max 1 MiB)</label><input type="file" id="asset"><div class="actions"><button id="invoice" disabled>Create encrypted offer</button><button id="pay" disabled>Pay 1 Testnet CKB</button><button id="recover" disabled>Check settlement</button></div><details><summary>Fiber transaction details</summary><pre id="offer"></pre></details><p id="payment" role="status"></p><h3>3. Verify and download</h3><button id="download" disabled>Download decrypted file</button> <a class="market-link" href="../#history">Transactions</a><p>The Fiber payment hash tracks settlement. A CKB Explorer transaction link requires a confirmed on-chain evidence anchor.</p></div></main><script type="module" src="./main.mjs"></script></html>
+<!doctype html>
+<html lang="vi">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Thanh toán | PayKey</title>
+ <link rel="stylesheet" href="../style.css?v=13">
+ <style>
+ .checkout-shell{max-width:680px;margin:0 auto}
+ .checkout-shell h1{font-size:clamp(32px,7vw,48px)}
+ .checkout-shell details{margin-top:18px}
+ .checkout-shell summary{cursor:pointer}
+ .checkout-shell button#primary{width:100%}
+ </style>
+</head>
+<body>
+ <main class="checkout-shell">
+  <a class="market-link" href="../#market">← Quay lại cửa hàng</a>
+  <section class="panel" id="transaction">
+   <span class="tag">FIBER TESTNET</span>
+   <h1 id="checkout-title">Thanh toán PayKey</h1>
+   <p id="asset-label"></p>
+   <input type="file" id="asset" aria-label="Tệp thử nghiệm (tối đa 1 MiB)">
+   <p><strong>1 CKB Testnet</strong> · Phí tối đa 1 CKB Testnet</p>
+   <p id="progress" role="status">Đang chuẩn bị trang thanh toán…</p>
+   <button id="primary" disabled>Chuẩn bị thanh toán</button>
+   <p id="payment" role="status"></p>
+   <details>
+    <summary>Chi tiết giao dịch Fiber</summary>
+    <pre id="offer">Mã thanh toán xuất hiện sau khi tạo hóa đơn.</pre>
+   </details>
+   <p><a class="market-link" href="../#history">Xem lịch sử giao dịch →</a></p>
+  </section>
+  <details class="panel" id="technical">
+   <summary>Cài đặt kênh và địa chỉ nạp</summary>
+   <p>Chỉ dùng CKB Testnet. Thông tin kênh được lưu trong trình duyệt này.</p>
+   <p id="isolation"></p>
+   <div id="nodes" class="route-nodes"></div>
+  </details>
+  <div hidden>
+   <button id="prepare" disabled></button><button id="refresh-all" disabled></button>
+   <button id="invoice" disabled></button><button id="pay" disabled></button>
+   <button id="recover" disabled></button><button id="download" disabled></button>
+  </div>
+ </main>
+ <script type="module" src="./main.mjs"></script>
+</body>
+</html>
 
