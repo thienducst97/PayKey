@@ -1,3 +1,4 @@
+import {getBalance} from '../site/testnet.mjs';
 import {sampleProducts} from '../site/catalog.mjs';
 import {Fiber,randomSecretKey} from '@nervosnetwork/fiber-js';
 import {seal,offer,unlock,bytes,hex} from '../site/core.mjs';
@@ -71,17 +72,21 @@ function address(script){
 }
 function keys(role){const k='paykey-fiber-testnet-v1-'+role;const old=localStorage.getItem(k);if(old){const a=JSON.parse(old);if(!/^[a-f0-9]{64}$/.test(a.fiber)||!/^[a-f0-9]{64}$/.test(a.ckb))throw Error('Invalid saved identity; do not clear data if funded');return a}const a={fiber:hex(randomSecretKey()),ckb:hex(randomSecretKey())};localStorage.setItem(k,JSON.stringify(a));return a}
 for(const role of Object.keys(states)){
- const e=document.createElement('article');e.className='panel route-node';e.innerHTML='<h2>'+role.toUpperCase()+'</h2><p id="'+role+'-status" role="status">Not started</p><p id="'+role+'-summary"></p><details><summary>Wallet address and node ID</summary><pre id="'+role+'-info"></pre></details><div class="actions"><button id="'+role+'-start" disabled>Start node</button><button id="'+role+'-refresh" disabled>Refresh state</button><button id="'+role+'-channel" disabled>Open 500 CKB channel</button></div><p><a href="https://faucet.nervos.org/" target="_blank" rel="noopener noreferrer">Testnet faucet ↗</a></p>'; $('nodes').append(e);
+ const e=document.createElement('article');e.className='panel route-node';e.innerHTML='<h2>'+role.toUpperCase()+'</h2><p id="'+role+'-status" role="status">Not started</p><p id="'+role+'-summary" role="status"></p><details><summary>Wallet address and node ID</summary><pre id="'+role+'-info"></pre></details><div class="actions"><button id="'+role+'-start" disabled>Start node</button><button id="'+role+'-refresh" disabled>Làm mới</button><button id="'+role+'-channel" disabled>Open 500 CKB channel</button></div><p><a href="https://faucet.nervos.org/" target="_blank" rel="noopener noreferrer">Testnet faucet ↗</a></p>'; $('nodes').append(e);
  const s=states[role],status=x=>$(role+'-status').textContent=x;
  async function refresh(){
-  const info=await s.node.nodeInfo(), peers=await s.node.listPeers(), channels=await s.node.listChannels({});
+  const info=await s.node.nodeInfo(), channels=await s.node.listChannels({});
   const addr=address(info.default_funding_lock_script);
-  const ready=(channels.channels||[]).filter(c=>String(c.state?.state_name||c.state).replace(/_/g,'').toLowerCase()==='channelready');
-  $(role+'-summary').textContent=ready.length+' ready channel(s) · '+(peers.peers||[]).length+' peer(s)';
   s.ready=(channels.channels||[]).some(c=>String(c.state?.state_name||c.state).replace(/_/g,'').toLowerCase()==='channelready');
   s.hasChannel=(channels.channels||[]).length>0;
-  const balances=ready.map(c=>'Local: '+capacity(c.local_balance)+' | Remote: '+capacity(c.remote_balance));
-  if(balances.length)$(role+'-summary').textContent+=' · '+balances.join(' ; ');
+  const balanceLabel=$(role+'-summary');
+  const requestId=s.balanceRequest=(s.balanceRequest||0)+1;
+  balanceLabel.textContent='Đang đọc số dư CKB trên chuỗi…';
+  getBalance(addr).then(({balance})=>{
+   if(s.balanceRequest===requestId)balanceLabel.textContent='Số dư trên chuỗi: '+balance+' CKB Testnet';
+  }).catch(()=>{
+   if(s.balanceRequest===requestId)balanceLabel.textContent='Số dư trên chuỗi: chưa lấy được. Hãy bấm Làm mới.';
+  });
   progress();
   $(role+'-info').textContent='Pubkey: '+info.pubkey+'\nFunding address: '+addr;
   $(role+'-channel').disabled=s.hasChannel||s.opening;
