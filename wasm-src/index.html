@@ -11,6 +11,11 @@
  .checkout-shell details{margin-top:18px}
  .checkout-shell summary{cursor:pointer}
  .checkout-shell button#primary{width:100%}
+ .money-flow{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:12px}
+ .money-flow h2{font-size:19px;margin:0}
+ .money-flow dl{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin:12px 0}
+ .money-flow dd{margin:0;font-weight:700;text-align:right;color:var(--accent)}
+ .money-flow p{margin:0;font-size:14px}
  </style>
 </head>
 <body>
@@ -25,6 +30,15 @@
    <p id="progress" role="status">Đang chuẩn bị trang thanh toán…</p>
    <button id="primary" disabled>Chuẩn bị thanh toán</button>
    <p id="payment" role="status"></p>
+   <section id="money-flow" class="money-flow" hidden aria-labelledby="money-flow-title">
+    <h2 id="money-flow-title">Thanh toán qua kênh Fiber</h2>
+    <dl>
+     <dt>Người mua đã trả</dt><dd id="buyer-paid"></dd>
+     <dt>Người bán đã nhận</dt><dd id="seller-received"></dd>
+     <dt>Phí Fiber</dt><dd id="fiber-fee"></dd>
+    </dl>
+    <p>Khoản mua đi qua kênh đã cấp vốn. Số dư tại hai địa chỉ nạp trên chuỗi giữ nguyên sau khoản mua này.</p>
+   </section>
    <details>
     <summary>Chi tiết giao dịch Fiber</summary>
     <pre id="offer">Mã thanh toán xuất hiện sau khi tạo hóa đơn.</pre>
