@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayKey · Sponsored checkout</title>
+<style>
+body{background:#0b1015;color:#e9f2ef;font:17px/1.5 system-ui;margin:12vh auto;padding:0 20px;max-width:620px}main{background:#121b23;padding:24px;border-radius:18px}button,a{color:#80f2b5}button{background:#102219;border:1px solid currentColor;border-radius:8px;padding:10px;cursor:pointer}button:disabled{opacity:.5}code{overflow-wrap:anywhere}
+</style>
+<main>
+ <p>PayKey · Fiber Testnet</p>
+ <h1>AI Automation Kit</h1>
+ <p>Pay 1 Testnet CKB using PayKey's demo funds. Network fee capped at 0.1 Testnet CKB.</p>
+ <button id="pay">Pay with demo funds</button>
+ <button id="check" hidden>Check settlement</button>
+ <p id="status" role="status"></p>
+ <p><code id="hash"></code></p>
+ <a id="download" hidden download="workflow.json">Download workflow.json</a>
+</main>
+<script>
+const pay=document.querySelector('#pay'), check=document.querySelector('#check');
+const status=document.querySelector('#status'), download=document.querySelector('#download');
+let id=sessionStorage.getItem('paykey-sponsored-order'), running=false;
+async function lookup() {
+ if(running)return;
+ running=true; check.disabled=true;
+ try {
+  for(let i=0;i<12;i++){
+   const response=await fetch('/orders/'+id,{signal:AbortSignal.timeout(20000)});
+   const result=await response.json();
+   status.textContent=result.error||result.status;
+   if(response.ok&&result.status==='Verified'){
+    document.querySelector('#hash').textContent=result.paymentHash;
+    download.href=URL.createObjectURL(new Blob([result.file],{type:'application/json'}));
+    download.hidden=false;
+    check.hidden=true;
+    return;
+   }
+   if(response.status!==202)return;
+   if(i<11)await new Promise(resolve=>setTimeout(resolve,2500));
+  }
+ } catch { status.textContent='Could not check settlement. Try Check settlement again.'; }
+ finally { running=false; check.disabled=false; }
+}
+check.onclick=lookup;
+pay.onclick=async()=>{
+ if(id||!confirm('Use PayKey demo funds to send 1 Testnet CKB?'))return;
+ id=crypto.randomUUID();
+ sessionStorage.setItem('paykey-sponsored-order',id);
+ pay.disabled=true;
+ status.textContent='Sending Testnet payment…';
+ try {
+  const response=await fetch('/orders/'+id,{method:'POST',signal:AbortSignal.timeout(35000)});
+  if(response.status===429){
+   status.textContent=(await response.json()).error;
+   sessionStorage.removeItem('paykey-sponsored-order');
+   id=null; pay.disabled=false;
+   return;
+  }
+ }
+ catch { status.textContent='Submission outcome unknown. Checking this order.'; }
+ check.hidden=false;
+ await lookup();
+};
+if(id){pay.disabled=true;check.hidden=false;lookup();}
+</script>
+</html>
+
