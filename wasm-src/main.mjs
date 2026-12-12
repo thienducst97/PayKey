@@ -34,6 +34,8 @@ function progress(){
   label='Thử thanh toán lại';message='Seller báo hóa đơn vẫn mở. Bạn có thể xác nhận gửi lại cùng hóa đơn.';action='retry';
  }else if(submitted&&states.buyer.ready){
   label='Kiểm tra thanh toán';message='Kiểm tra đơn hiện tại để khôi phục tệp.';action='recover';
+ }else if(Object.values(states).some(state=>state.inAnotherTab)){
+  label='Thử kết nối lại';message='Một tab PayKey khác đang giữ node Fiber. Hãy quay về cửa hàng ở tab đó, rồi thử kết nối lại tại đây.';action='prepare';
  }else if(!ready){
   label=prepared?'Kiểm tra lại kênh':'Chuẩn bị thanh toán';
   message=prepared?'Kênh chưa sẵn sàng. Mở mục cài đặt bên dưới nếu cần nạp hoặc mở kênh.':'Kết nối hai node Fiber để kiểm tra kênh thanh toán.';
@@ -104,7 +106,7 @@ for(const role of Object.keys(states)){
   progress();
   status(s.ready?'Channel ready':s.hasChannel?'Channel funding: '+(channels.channels[0].state?.state_name||'Pending'):'Node running; fund the Testnet address before opening a channel');
  }
- $(role+'-start').onclick=async()=>{const b=$(role+'-start');if(b.disabled)return;b.disabled=true;try{if(!crossOriginIsolated)throw Error('Browser isolation unavailable');if(!navigator.locks)throw Error('Browser Web Locks unavailable');const active=await new Promise(resolve=>navigator.locks.request('paykey-fiber-'+role,{ifAvailable:true},async lock=>{resolve(!!lock);if(lock)await new Promise(done=>{s.release=done})}));if(!active)throw Error('Node is open in another tab');const k=keys(role);s.node=new Fiber();await s.node.start(config,bytes(k.fiber),bytes(k.ckb),undefined,'info','paykey-testnet-'+role);status('Node started; connecting peer');await s.node.connectPeer({address:peer.address,save:true});$(role+'-refresh').disabled=false;await refresh()}catch(e){status(e.message);if(s.node){$(role+'-refresh').disabled=false}else{if(s.release)s.release();b.disabled=false}}};
+ $(role+'-start').onclick=async()=>{const b=$(role+'-start');if(b.disabled)return;b.disabled=true;s.inAnotherTab=false;try{if(!crossOriginIsolated)throw Error('Browser isolation unavailable');if(!navigator.locks)throw Error('Browser Web Locks unavailable');const active=await new Promise(resolve=>navigator.locks.request('paykey-fiber-'+role,{ifAvailable:true},async lock=>{resolve(!!lock);if(lock)await new Promise(done=>{s.release=done})}));if(!active){s.inAnotherTab=true;throw Error('Node Fiber đang chạy ở tab PayKey khác.');}const k=keys(role);s.node=new Fiber();await s.node.start(config,bytes(k.fiber),bytes(k.ckb),undefined,'info','paykey-testnet-'+role);status('Node started; connecting peer');await s.node.connectPeer({address:peer.address,save:true});$(role+'-refresh').disabled=false;await refresh()}catch(e){status(e.message);if(s.node){$(role+'-refresh').disabled=false}else{if(s.release)s.release();b.disabled=false}}};
  $(role+'-refresh').onclick=()=>refresh().catch(e=>status(e.message));
  $(role+'-channel').onclick=async()=>{if(s.hasChannel||s.opening)return;if(!confirm('Lock 500 Testnet CKB in a Fiber channel with Bottle? Additional Testnet fees may apply.'))return;s.opening=true;$(role+'-channel').disabled=true;try{await s.node.openChannel({pubkey:peer.pubkey,funding_amount:'0xba43b7400',public:true});await refresh()}catch(e){status('Opening outcome uncertain; refresh before retrying: '+e.message)}};
 }
