@@ -1,5 +1,5 @@
 import {getBalance} from '../site/testnet.mjs';
-import {sampleProducts} from '../site/catalog.mjs';
+import {sampleProducts, marketplacePriceCKB} from '../site/catalog.mjs';
 import {Fiber,randomSecretKey} from '@nervosnetwork/fiber-js';
 import {seal,offer,unlock,bytes,hex} from '../site/core.mjs';
 import config from './testnet.yml?raw';
@@ -21,7 +21,9 @@ if(product){$('asset').hidden=true;$('asset-label').textContent=product.filename
 function persist(){localStorage.setItem(receiptKey,JSON.stringify({order,asset:{cipher:asset.cipher},invoice,filename,submitted,verified,fee,productName:product?.name||filename}))}
 try{const r=JSON.parse(localStorage.getItem(receiptKey));if(r){({order,asset,invoice,filename,submitted,verified=false,fee=null}=r);$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('payment').textContent='Saved invoice restored. Start both nodes to continue or recover.'}}catch(e){$('payment').textContent='Receipt could not be restored: '+e.message}
 let busy=false, prepared=false;
+const checkoutPrice=()=>order?.manifest.price??(product?marketplacePriceCKB:1);
 function progress(){
+ $('checkout-price').textContent=checkoutPrice()+' CKB Testnet';
  const ready=states.buyer.ready&&states.seller.ready;
  const button=$('primary');
  if(busy){button.disabled=true;return}
@@ -37,7 +39,7 @@ function progress(){
  }else if(invalidProduct){
   label='Sản phẩm không khả dụng';message='Tệp không có trong trình duyệt này hoặc vượt giới hạn.';action=null;
  }else{
-  label='Thanh toán 1 CKB Testnet';message='Kênh đã sẵn sàng. Bạn sẽ xác nhận trước khi gửi thanh toán.';action='buy';
+  label='Thanh toán '+checkoutPrice()+' CKB Testnet';message='Kênh đã sẵn sàng. Bạn sẽ xác nhận trước khi gửi thanh toán.';action='buy';
  }
  $('progress').textContent=message;
  button.textContent=label;
@@ -119,8 +121,8 @@ async function recover(){
  $('download').disabled=false;
  return 'Success';
 }
-$('invoice').onclick=async()=>{const b=$('invoice');b.disabled=true;try{const f=$('asset').files[0];if(invalidProduct)throw Error('Product unavailable');if(f&&f.size>1048576)throw Error('File exceeds 1 MiB');filename=product?.filename||f?.name||'paykey-report.txt';asset=product?.asset||await seal(product?new TextEncoder().encode(product.data):f?await f.arrayBuffer():new TextEncoder().encode('PayKey real Fiber Testnet report.'));const secret=await offer(asset,{orderId:crypto.randomUUID(),productId:product?.id||'fiber-real',price:1,fee:0,currency:'Fibt',expires:Date.now()+3600000,filename});const {preimage,...pub}=secret;const result=await states.seller.node.newInvoice({amount:'0x5f5e100',currency:'Fibt',payment_preimage:'0x'+preimage,hash_algorithm:'sha256',expiry:'0xe10',description:product?.name||'PayKey Testnet report',allow_trampoline_routing:true});invoice=result.invoice_address;if(!invoice.startsWith('fibt'))throw Error('Not a Testnet invoice');order=pub;persist();$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('pay').disabled=false;$('payment').textContent='Đã tạo hóa đơn Testnet.'}catch(e){$('payment').textContent=e.message;b.disabled=false}};
-$('pay').onclick=async()=>{if(submitted||!order||Date.now()>=order.manifest.expires)return;if(!confirm('Thanh toán 1 CKB Testnet? Phí tối đa 1 CKB Testnet.'))return;submitted=true;try{persist()}catch(e){submitted=false;$('payment').textContent='Could not save receipt: '+e.message;return}$('pay').disabled=true;$('recover').disabled=false;try{await states.buyer.node.sendPayment({invoice,max_fee_amount:'0x5f5e100',timeout:'0x3c'});await pollSettlement()}catch(e){$('payment').textContent='Checking uncertain settlement: '+e.message;await pollSettlement()}};
+$('invoice').onclick=async()=>{const b=$('invoice');b.disabled=true;try{const f=$('asset').files[0];if(invalidProduct)throw Error('Product unavailable');if(f&&f.size>1048576)throw Error('File exceeds 1 MiB');filename=product?.filename||f?.name||'paykey-report.txt';asset=product?.asset||await seal(product?new TextEncoder().encode(product.data):f?await f.arrayBuffer():new TextEncoder().encode('PayKey real Fiber Testnet report.'));const secret=await offer(asset,{orderId:crypto.randomUUID(),productId:product?.id||'fiber-real',price:checkoutPrice(),fee:0,currency:'Fibt',expires:Date.now()+3600000,filename});const {preimage,...pub}=secret;const result=await states.seller.node.newInvoice({amount:'0x'+(BigInt(secret.manifest.price)*100000000n).toString(16),currency:'Fibt',payment_preimage:'0x'+preimage,hash_algorithm:'sha256',expiry:'0xe10',description:product?.name||'PayKey Testnet report',allow_trampoline_routing:true});invoice=result.invoice_address;if(!invoice.startsWith('fibt'))throw Error('Not a Testnet invoice');order=pub;persist();$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('pay').disabled=false;$('payment').textContent='Đã tạo hóa đơn Testnet.'}catch(e){$('payment').textContent=e.message;b.disabled=false}};
+$('pay').onclick=async()=>{if(submitted||!order||Date.now()>=order.manifest.expires)return;if(!confirm('Thanh toán '+checkoutPrice()+' CKB Testnet? Phí tối đa 1 CKB Testnet.'))return;submitted=true;try{persist()}catch(e){submitted=false;$('payment').textContent='Could not save receipt: '+e.message;return}$('pay').disabled=true;$('recover').disabled=false;try{await states.buyer.node.sendPayment({invoice,max_fee_amount:'0x'+(BigInt(secret.manifest.price)*100000000n).toString(16),timeout:'0x3c'});await pollSettlement()}catch(e){$('payment').textContent='Checking uncertain settlement: '+e.message;await pollSettlement()}};
 $('recover').onclick=()=>recover().catch(e=>$('payment').textContent=e.message);
 $('download').onclick=()=>{const u=URL.createObjectURL(new Blob([plaintext]));const a=document.createElement('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
 if(crossOriginIsolated){$('isolation').textContent='Cross-origin isolation ready. Start each node.';$('prepare').disabled=false;for(const role of Object.keys(states))$(role+'-start').disabled=false}else if('serviceWorker' in navigator){$('isolation').textContent='Preparing isolated browser runtime...';try{await navigator.serviceWorker.register(new URL('./coi.js',location.href),{scope:'./'});await navigator.serviceWorker.ready;if(!sessionStorage.getItem('paykey-coi-reload')){sessionStorage.setItem('paykey-coi-reload','1');location.reload()}else $('isolation').textContent='Isolation unavailable; use a regular browser or native FNN.'}catch(e){$('isolation').textContent='Isolation failed: '+e.message}}else $('isolation').textContent='Service workers unsupported; use native FNN.';
