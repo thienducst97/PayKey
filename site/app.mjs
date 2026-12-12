@@ -1,5 +1,5 @@
 import {summaries,totals} from './receipts.mjs';
-import {sampleProducts} from './catalog.mjs';
+import {sampleProducts, marketplacePriceCKB} from './catalog.mjs?v=16';
 import {renderFiber} from './fiber.mjs?v=04';
 import {renderTestnet} from './lab.mjs?v=12';
 import {seal} from './core.mjs';
@@ -13,7 +13,7 @@ function toast(msg){$('toast').textContent=msg;$('toast').style.display='block';
 $('theme').onclick=()=>{document.body.classList.toggle('light');localStorage.setItem('paykey-theme',document.body.classList.contains('light')?'light':'dark')};document.body.classList.toggle('light',localStorage.getItem('paykey-theme')==='light');
 function buyLink(product){
  if (product.asset?.cipher.length > 2097184) return '<p>Fiber checkout supports files up to 1 MiB.</p>';
- return '<a class="checkout-link" href="./wasm/?product='+encodeURIComponent(product.id)+'">Buy · 1 Testnet CKB →</a>';
+ return '<a class="checkout-link" href="./wasm/?product='+encodeURIComponent(product.id)+'">Buy · ' + marketplacePriceCKB + ' Testnet CKB →</a>';
 }
 function card(product){
  return '<article class="card"><p class="tag">'+esc(product.category)+'</p><h3>'+esc(product.name)+'</h3><p>'+esc(product.description)+'</p>'+buyLink(product)+'</article>';
@@ -26,12 +26,12 @@ function detail(id){
  if(!product){market();return}
  view.innerHTML='<p><a href="#market">← Marketplace</a></p><section class="panel"><h1>'+esc(product.name)+'</h1><p>'+esc(product.description)+'</p><p>'+esc(product.filename)+'</p>'+buyLink(product)+'</section>';
 }
-function seller(){view.innerHTML='<h1 style="font-size:48px">Seller Studio</h1><p>Seal a local file and publish a listing in this browser. Fiber price is 1 Testnet CKB. Maximum 1 MiB.</p><form class="panel" id="publish"><label for="name">Product title</label><input id="name" required maxlength="80"><label for="desc">Description</label><textarea id="desc" required maxlength="240"></textarea><label for="file">Digital file</label><input id="file" type="file" required><p id="seller-error" role="alert"></p><button>Encrypt & publish</button></form>';$('publish').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;try{const f=$('file').files[0];if(!f||f.size>1024*1024)throw Error('Choose a file up to 1 MiB');const asset=await seal(await f.arrayBuffer());const p={id:crypto.randomUUID(),name:$('name').value,description:$('desc').value,price:1,filename:f.name,category:'Local upload',icon:'◇',asset};await db('readwrite',s=>s.put(p));products.push(p);location.hash='product/'+p.id;toast('Local encrypted listing published')}catch(err){$('seller-error').textContent=err.message;btn.disabled=false}}}
+function seller(){view.innerHTML='<h1 style="font-size:48px">Seller Studio</h1><p>Seal a local file and publish a listing in this browser. Fiber price is ' + marketplacePriceCKB + ' Testnet CKB. Maximum 1 MiB.</p><form class="panel" id="publish"><label for="name">Product title</label><input id="name" required maxlength="80"><label for="desc">Description</label><textarea id="desc" required maxlength="240"></textarea><label for="file">Digital file</label><input id="file" type="file" required><p id="seller-error" role="alert"></p><button>Encrypt & publish</button></form>';$('publish').onsubmit=async e=>{e.preventDefault();const btn=e.target.querySelector('button');btn.disabled=true;try{const f=$('file').files[0];if(!f||f.size>1024*1024)throw Error('Choose a file up to 1 MiB');const asset=await seal(await f.arrayBuffer());const p={id:crypto.randomUUID(),name:$('name').value,description:$('desc').value,price:1,filename:f.name,category:'Local upload',icon:'◇',asset};await db('readwrite',s=>s.put(p));products.push(p);location.hash='product/'+p.id;toast('Local encrypted listing published')}catch(err){$('seller-error').textContent=err.message;btn.disabled=false}}}
 function history(){
  const rows=summaries(localStorage);
  view.innerHTML='<h1>Transactions</h1><p>Fiber Testnet receipts saved in this browser.</p>'+ (rows.length?rows.map(row=>{
   const url=row.productId==='fiber-real'?'./wasm/':'./wasm/?product='+encodeURIComponent(row.productId);
-  return '<article class="panel"><h2>'+esc(row.product||row.filename)+'</h2><p>'+esc(row.status)+' · 1 Testnet CKB</p><pre>'+esc(row.paymentHash)+'</pre><a class="market-link" href="'+url+'#transaction">Open transaction →</a></article>';
+  return '<article class="panel"><h2>'+esc(row.product||row.filename)+'</h2><p>'+esc(row.status)+' · ' + row.amountCKB + ' Testnet CKB</p><pre>'+esc(row.paymentHash)+'</pre><a class="market-link" href="'+url+'#transaction">Open transaction →</a></article>';
  }).join(''):'<p>No Fiber transactions yet.</p>');
 }
 function dashboard(){
