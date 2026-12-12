@@ -13,13 +13,25 @@ body{background:#0b1015;color:#e9f2ef;font:17px/1.5 system-ui;margin:12vh auto;p
  <button id="pay">Pay with demo funds</button>
  <button id="check" hidden>Check settlement</button>
  <p id="status" role="status"></p>
- <p><code id="hash"></code></p>
+ <div id="proof" hidden>
+  <p>Fiber payment hash<br><code id="hash"></code></p>
+  <p>Evidence SHA-256<br><code id="evidence"></code></p>
+  <p><a id="receipt">Open shareable receipt</a></p>
+  <p id="anchor-status"></p>
+  <a id="explorer" hidden target="_blank" rel="noopener noreferrer">View transaction on CKB Testnet Explorer</a>
+ </div>
  <a id="download" hidden download="workflow.json">Download workflow.json</a>
 </main>
 <script>
 const pay=document.querySelector('#pay'), check=document.querySelector('#check');
 const status=document.querySelector('#status'), download=document.querySelector('#download');
-let id=sessionStorage.getItem('paykey-sponsored-order'), running=false;
+const receiptId=location.pathname.match(/^\/receipt\/([a-f0-9-]{36})$/)?.[1];
+let id=receiptId||sessionStorage.getItem('paykey-sponsored-order'), running=false;
+if(receiptId){
+ pay.hidden=true;
+ document.querySelector('h1').textContent='AI Automation Kit · Payment receipt';
+ status.textContent='Checking Fiber settlement';
+}
 async function lookup() {
  if(running)return;
  running=true; check.disabled=true;
@@ -31,7 +43,15 @@ async function lookup() {
    if(response.ok&&result.status==='Verified'){
     document.querySelector('#hash').textContent=result.paymentHash;
     download.href=URL.createObjectURL(new Blob([result.file],{type:'application/json'}));
-    download.hidden=false;
+    download.hidden=Boolean(receiptId);
+    document.querySelector('#proof').hidden=false;
+    document.querySelector('#evidence').textContent=result.evidenceHash;
+    document.querySelector('#receipt').href='/receipt/'+id;
+    document.querySelector('#receipt').hidden=Boolean(receiptId);
+    const explorer=document.querySelector('#explorer');
+    explorer.hidden=!result.transactionHash;
+    if(result.transactionHash)explorer.href='https://testnet.explorer.nervos.org/transaction/'+result.transactionHash;
+    document.querySelector('#anchor-status').textContent=result.transactionHash?'CKB evidence anchor confirmed':'CKB evidence anchor awaiting verification';
     check.hidden=true;
     return;
    }
