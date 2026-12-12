@@ -16,14 +16,52 @@ const invalidProduct=!!productId&&(!product||product.asset?.cipher.length>209718
 if(invalidProduct)$('payment').textContent='Product unavailable in this browser or exceeds 1 MiB.';
 let verified=false,fee=null;
 const receiptKey='paykey-fiber-receipt-v1-'+(productId||'lab');
-if(product){$('asset').hidden=true;$('asset-label').textContent=product.name+' — '+product.filename;$('checkout-title').textContent='Fiber checkout: '+product.name}
+if(product){$('asset').hidden=true;$('asset-label').textContent=product.filename;$('checkout-title').textContent=product.name}
 function persist(){localStorage.setItem(receiptKey,JSON.stringify({order,asset:{cipher:asset.cipher},invoice,filename,submitted,verified,fee,productName:product?.name||filename}))}
 try{const r=JSON.parse(localStorage.getItem(receiptKey));if(r){({order,asset,invoice,filename,submitted,verified=false,fee=null}=r);$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('payment').textContent='Saved invoice restored. Start both nodes to continue or recover.'}}catch(e){$('payment').textContent='Receipt could not be restored: '+e.message}
+let busy=false, prepared=false;
 function progress(){
- const ready=Object.values(states).filter(s=>s.ready).length;
- $('progress').textContent=ready===2?'Both channels ready. '+(submitted?'Recovering payment.':order?'Invoice ready for confirmation.':'Create an encrypted offer.'):ready+'/2 channels ready. Open or refresh channels if funding is pending.';
- if(ready===2)$('technical').open=false;
+ const ready=states.buyer.ready&&states.seller.ready;
+ const button=$('primary');
+ if(busy){button.disabled=true;return}
+ let label, message, action;
+ if(plaintext){
+  label='Tải tệp đã mua';message='Thanh toán đã xác minh. Tệp đã được mở khóa.';action='download';
+ }else if(submitted&&states.buyer.ready){
+  label='Kiểm tra thanh toán';message='Kiểm tra đơn hiện tại để khôi phục tệp.';action='recover';
+ }else if(!ready){
+  label=prepared?'Kiểm tra lại kênh':'Chuẩn bị thanh toán';
+  message=prepared?'Kênh chưa sẵn sàng. Mở mục cài đặt bên dưới nếu cần nạp hoặc mở kênh.':'Kết nối hai node Fiber để kiểm tra kênh thanh toán.';
+  action=prepared?'refresh-all':'prepare';
+ }else if(invalidProduct){
+  label='Sản phẩm không khả dụng';message='Tệp không có trong trình duyệt này hoặc vượt giới hạn.';action=null;
+ }else{
+  label='Thanh toán 1 CKB Testnet';message='Kênh đã sẵn sàng. Bạn sẽ xác nhận trước khi gửi thanh toán.';action='buy';
+ }
+ $('progress').textContent=message;
+ button.textContent=label;
+ button.disabled=!action||!crossOriginIsolated;
+ button.dataset.action=action||'';
 }
+$('primary').onclick=async()=>{
+ if(busy)return;
+ const action=$('primary').dataset.action;
+ busy=true;
+ progress();
+ try{
+  if(action==='buy'){
+   if(!order)await $('invoice').onclick();
+   if(order&&!$('pay').disabled)await $('pay').onclick();
+   else if(order&&Date.now()>=order.manifest.expires)$('payment').textContent='Hóa đơn đã hết hạn.';
+  }else if(action){
+   await $(action).onclick();
+   if(action==='prepare'){
+    prepared=Object.values(states).every(state=>state.node);
+    if(!states.buyer.ready||!states.seller.ready)$('technical').open=true;
+   }
+  }
+ }finally{busy=false;progress()}
+};
 function capacity(value){try{const n=BigInt(value);return n<0n?'Unavailable':String(n/100000000n)+'.'+String(n%100000000n).padStart(8,'0').replace(/0+$/,'').padEnd(1,'0')+' CKB'}catch{return 'Unavailable'}}
 function address(script){
  const b=[0,...bytes(script.code_hash.replace(/^0x/,'')),({data:0,type:1,data1:2,data2:4})[script.hash_type],...bytes(script.args.replace(/^0x/,''))];
@@ -67,18 +105,20 @@ async function pollSettlement(){
 async function recover(){
  if(!order)return;
  const r=await states.buyer.node.getPayment({payment_hash:'0x'+order.manifest.paymentHash});
- $('payment').textContent='Fiber payment status: '+r.status;
+ $('payment').textContent='Trạng thái Fiber: '+r.status;
  if(r.status!=='Success')return r.status;
  const p=String(r.payment_preimage||'').replace(/^0x/,'');
  plaintext=await unlock(asset,order,p);
  verified=true;fee=String(r.fee);try{persist()}catch(e){$('payment').textContent='Receipt update failed: '+e.message;}
- $('payment').textContent='Real Fiber settlement verified; file decrypted. Fee: '+String(r.fee)+' shannons.';
+ $('payment').textContent='Đã xác minh thanh toán. Phí Fiber: '+capacity(r.fee)+'.';
  $('download').disabled=false;
  return 'Success';
 }
-$('invoice').onclick=async()=>{const b=$('invoice');b.disabled=true;try{const f=$('asset').files[0];if(invalidProduct)throw Error('Product unavailable');if(f&&f.size>1048576)throw Error('File exceeds 1 MiB');filename=product?.filename||f?.name||'paykey-report.txt';asset=product?.asset||await seal(product?new TextEncoder().encode(product.data):f?await f.arrayBuffer():new TextEncoder().encode('PayKey real Fiber Testnet report.'));const secret=await offer(asset,{orderId:crypto.randomUUID(),productId:product?.id||'fiber-real',price:1,fee:0,currency:'Fibt',expires:Date.now()+3600000,filename});const {preimage,...pub}=secret;const result=await states.seller.node.newInvoice({amount:'0x5f5e100',currency:'Fibt',payment_preimage:'0x'+preimage,hash_algorithm:'sha256',expiry:'0xe10',description:product?.name||'PayKey Testnet report',allow_trampoline_routing:true});invoice=result.invoice_address;if(!invoice.startsWith('fibt'))throw Error('Not a Testnet invoice');order=pub;persist();$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('pay').disabled=false;$('payment').textContent='Testnet invoice created.'}catch(e){$('payment').textContent=e.message;b.disabled=false}};
-$('pay').onclick=async()=>{if(submitted||!order||Date.now()>=order.manifest.expires)return;if(!confirm('Pay 1 Testnet CKB with a maximum fee of 1 Testnet CKB? No Mainnet funds.'))return;submitted=true;try{persist()}catch(e){submitted=false;$('payment').textContent='Could not save receipt: '+e.message;return}$('pay').disabled=true;$('recover').disabled=false;try{await states.buyer.node.sendPayment({invoice,max_fee_amount:'0x5f5e100',timeout:'0x3c'});await pollSettlement()}catch(e){$('payment').textContent='Checking uncertain settlement: '+e.message;await pollSettlement()}};
+$('invoice').onclick=async()=>{const b=$('invoice');b.disabled=true;try{const f=$('asset').files[0];if(invalidProduct)throw Error('Product unavailable');if(f&&f.size>1048576)throw Error('File exceeds 1 MiB');filename=product?.filename||f?.name||'paykey-report.txt';asset=product?.asset||await seal(product?new TextEncoder().encode(product.data):f?await f.arrayBuffer():new TextEncoder().encode('PayKey real Fiber Testnet report.'));const secret=await offer(asset,{orderId:crypto.randomUUID(),productId:product?.id||'fiber-real',price:1,fee:0,currency:'Fibt',expires:Date.now()+3600000,filename});const {preimage,...pub}=secret;const result=await states.seller.node.newInvoice({amount:'0x5f5e100',currency:'Fibt',payment_preimage:'0x'+preimage,hash_algorithm:'sha256',expiry:'0xe10',description:product?.name||'PayKey Testnet report',allow_trampoline_routing:true});invoice=result.invoice_address;if(!invoice.startsWith('fibt'))throw Error('Not a Testnet invoice');order=pub;persist();$('offer').textContent=invoice+'\nPayment hash: '+order.manifest.paymentHash;$('pay').disabled=false;$('payment').textContent='Đã tạo hóa đơn Testnet.'}catch(e){$('payment').textContent=e.message;b.disabled=false}};
+$('pay').onclick=async()=>{if(submitted||!order||Date.now()>=order.manifest.expires)return;if(!confirm('Thanh toán 1 CKB Testnet? Phí tối đa 1 CKB Testnet.'))return;submitted=true;try{persist()}catch(e){submitted=false;$('payment').textContent='Could not save receipt: '+e.message;return}$('pay').disabled=true;$('recover').disabled=false;try{await states.buyer.node.sendPayment({invoice,max_fee_amount:'0x5f5e100',timeout:'0x3c'});await pollSettlement()}catch(e){$('payment').textContent='Checking uncertain settlement: '+e.message;await pollSettlement()}};
 $('recover').onclick=()=>recover().catch(e=>$('payment').textContent=e.message);
 $('download').onclick=()=>{const u=URL.createObjectURL(new Blob([plaintext]));const a=document.createElement('a');a.href=u;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
 if(crossOriginIsolated){$('isolation').textContent='Cross-origin isolation ready. Start each node.';$('prepare').disabled=false;for(const role of Object.keys(states))$(role+'-start').disabled=false}else if('serviceWorker' in navigator){$('isolation').textContent='Preparing isolated browser runtime...';try{await navigator.serviceWorker.register(new URL('./coi.js',location.href),{scope:'./'});await navigator.serviceWorker.ready;if(!sessionStorage.getItem('paykey-coi-reload')){sessionStorage.setItem('paykey-coi-reload','1');location.reload()}else $('isolation').textContent='Isolation unavailable; use a regular browser or native FNN.'}catch(e){$('isolation').textContent='Isolation failed: '+e.message}}else $('isolation').textContent='Service workers unsupported; use native FNN.';
+progress();
+if(!crossOriginIsolated)$('technical').open=true;
 
